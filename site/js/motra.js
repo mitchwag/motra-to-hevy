@@ -1,0 +1,145 @@
+// Parser for Motra's "block" CSV export:
+//
+//   <Workout title>
+//   Workout Start,<timestamp>
+//   Workout End,<timestamp>
+//   ...
+//   All Sets
+//   Exercise,Weight (lbs),Reps,Time,Distance (m),Rest,...,Notes
+//   Bench Press,135,10,0,0,60,,note
+//
+// Structure follows the layout handled by LiftShift's motraParser, but column positions come from the
+// header row when we can recognise it (positional fallback otherwise), and raw values are kept so
+// units/timezone can be changed later without re-parsing.
+
+import { parseCSV } from './csv.js';
+import { normWeightUnit, normDistUnit } from './units.js';
+
+const clean = (s) => (s ?? '').trim();
+
+export function parseNumber(s) {
+  let t = clean(s).replace(/\s/g, '');
+  if (!t) return null;
+  if (t.includes(',') && t.includes('.')) t = t.replace(/,/g, '');
+  else if (t.includes(',')) t = t.replace(',', '.');
+  const n = parseFloat(t);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function parseDuration(s) {
+  const t = clean(s);
+  const m = /^(\d+):(\d{2})(?::(\d{2}))?$/.exec(t);
+  if (m) return m[3] !== undefined ? +m[1] * 3600 + +m[2] * 60 + +m[3] : +m[1] * 60 + +m[2];
+  const n = parseNumber(t);
+  return n === null ? null : Math.round(n);
+}
+
+const unitIn = (h) => {
+  const m = /[(\[]\s*([^)\]]+?)\s*[)\]]/.exec(h || '');
+  return m ? m[1] : null;
+};
+
+const COLS = [
+  ['weight', /^weight/i], ['reps', /^reps?\b|^repetitions/i], ['time', /^(time|duration)/i],
+  ['distance', /^dist/i], ['rest', /^rest/i], ['rpe', /^rpe/i],
+  ['setType', /^(set\s*type|type)$/i], ['note', /^notes?\b/i],
+];
+const POSITIONAL = { weight: 1, reps: 2, time: 3, distance: 4, rest: 5, note: 7 };
+
+function mapHeader(header) {
+  const cols = { name: 0 };
+  let recognised = 0;
+  header.forEach((h, i) => {
+    const t = clean(h);
+    for (const [key, re] of COLS) {
+      if (cols[key] === undefined && re.test(t)) { cols[key] = i; recognised++; break; }
+    }
+  });
+  return { cols, recognised };
+}
+
+function setTypeOf(s) {
+  const t = clean(s).toLowerCase();
+  if (/warm/.test(t)) return 'warmup';
+  if (/drop/.test(t)) return 'dropset';
+  if (/fail/.test(t)) return 'failure';
+  return 'normal';
+}
+
+export function parseMotra(text) {
+  const { rows, delimiter } = parseCSV(text.trim());
+  const blank = (r) => !r || r.every((c) => !clean(c));
+  const meta = {
+    delimiter, workouts: 0, sets: 0, columns: null, columnsFromHeader: false, header: null,
+    weightUnit: null, distanceUnit: null, ignoredRows: 0, emptyWorkouts: 0, firstLines: rows.slice(0, 8).map((r) => r.join(' | ')),
+  };
+
+  const workouts = [];
+  let cur = null, inSets = false, lastExercise = null, cols = { name: 0, ...POSITIONAL };
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (blank(row)) { inSets = false; continue; }
+    const c0 = clean(row[0]);
+    const key = c0.toLowerCase();
+
+    if (key === 'workout start') {
+      let title = '';
+      const prev = rows[i - 1], prev2 = rows[i - 2];
+      if (!blank(prev) && !inSets) title = clean(prev[0]);
+      else if (blank(prev) && !blank(prev2) && prev2.filter((c) => clean(c)).length === 1) title = clean(prev2[0]);
+      cur = { title, startRaw: clean(row[1]), endRaw: '', exercises: [], preamble: [] };
+      workouts.push(cur);
+      inSets = false; lastExercise = null;
+      continue;
+    }
+    if (!cur) { meta.ignoredRows++; continue; }
+    if (key === 'workout end') { cur.endRaw = clean(row[1]); continue; }
+
+    if (key === 'all sets') {
+      inSets = true; lastExercise = null;
+      const next = rows[i + 1];
+      if (next && /^exercise/i.test(clean(next[0]))) {
+        const { cols: found, recognised } = mapHeader(next);
+        if (recognised >= 2) { cols = { name: 0, ...found }; meta.columnsFromHeader = true; }
+        else cols = { name: 0, ...POSITIONAL };
+        if (!meta.header) {
+          meta.header = next.map(clean);
+          meta.weightUnit = normWeightUnit(unitIn(next[cols.weight]));
+          meta.distanceUnit = normDistUnit(unitIn(next[cols.distance]));
+          meta.columns = { ...cols };
+        }
+        i++;
+      } else if (!meta.columns) meta.columns = { ...cols };
+      continue;
+    }
+
+    if (inSets) {
+      if (key === 'exercise') continue;
+      const get = (k) => (cols[k] === undefined ? '' : clean(row[cols[k]]));
+      const set = {
+        weight: parseNumber(get('weight')),
+        reps: parseNumber(get('reps')),
+        time: parseDuration(get('time')),
+        distance: parseNumber(get('distance')),
+        rest: parseDuration(get('rest')),
+        rpe: parseNumber(get('rpe')),
+        type: setTypeOf(get('setType')),
+        note: get('note'),
+      };
+      if (!lastExercise || lastExercise.name !== c0) {
+        lastExercise = { name: c0, sets: [] };
+        cur.exercises.push(lastExercise);
+      }
+      lastExercise.sets.push(set);
+      meta.sets++;
+      continue;
+    }
+    if (!cur.exercises.length) cur.preamble.push(row.map(clean)); // else: next workout's title row
+  }
+
+  const kept = workouts.filter((w) => w.exercises.length);
+  meta.emptyWorkouts = workouts.length - kept.length;
+  meta.workouts = kept.length;
+  return { workouts: kept, meta };
+}
