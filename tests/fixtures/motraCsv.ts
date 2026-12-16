@@ -1,4 +1,4 @@
-// SYNTHETIC export written from the layout LiftShift's parser expects. Not a real Motra file.
+// SYNTHETIC export in the block layout. Not a real Motra file.
 export const FIXTURE = `Push Day
 Workout Start,2025-03-10 18:30:00
 Workout End,2025-03-10 19:45:00
