@@ -42,7 +42,7 @@ const unitIn = (h) => {
 const COLS = [
   ['weight', /^weight/i], ['reps', /^reps?\b|^repetitions/i], ['time', /^(time|duration)/i],
   ['distance', /^dist/i], ['rest', /^rest/i], ['rpe', /^rpe/i],
-  ['setType', /^(set\s*type|type)$/i], ['note', /^notes?\b/i],
+  ['setType', /^(set\s*type|type)$/i], ['note', /^notes?\b/i], ['muscles', /^(primary\s*)?muscle/i],
 ];
 const POSITIONAL = { weight: 1, reps: 2, time: 3, distance: 4, rest: 5, note: 7 };
 
@@ -68,9 +68,14 @@ function setTypeOf(s) {
 
 export function parseMotra(text) {
   const { rows, delimiter } = parseCSV(text.trim());
+  return parseMotraRows(rows, { source: 'csv', delimiter });
+}
+
+/** Parse rows of cells (from a CSV or a spreadsheet) in Motra's block layout. */
+export function parseMotraRows(rows, { source = 'rows', delimiter = null } = {}) {
   const blank = (r) => !r || r.every((c) => !clean(c));
   const meta = {
-    delimiter, workouts: 0, sets: 0, columns: null, columnsFromHeader: false, header: null,
+    source, delimiter, workouts: 0, sets: 0, columns: null, columnsFromHeader: false, header: null,
     weightUnit: null, distanceUnit: null, ignoredRows: 0, emptyWorkouts: 0, firstLines: rows.slice(0, 8).map((r) => r.join(' | ')),
   };
 
@@ -128,7 +133,7 @@ export function parseMotra(text) {
         note: get('note'),
       };
       if (!lastExercise || lastExercise.name !== c0) {
-        lastExercise = { name: c0, sets: [] };
+        lastExercise = { name: c0, muscles: get('muscles'), sets: [] };
         cur.exercises.push(lastExercise);
       }
       lastExercise.sets.push(set);

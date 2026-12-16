@@ -61,7 +61,7 @@ export function buildWorkout(w, choices, opts) {
   if (times.endEstimated) warnings.push('No usable end time; estimated from set durations');
 
   const exercises = [];
-  const stats = { sets: 0, skippedEmpty: 0, skippedExercises: 0 };
+  const stats = { sets: 0, skippedEmpty: 0, skippedExercises: 0, unstorable: 0 };
   const dropped = new Map();
   for (const ex of w.exercises) {
     const choice = choices.get(ex.name);
@@ -74,9 +74,16 @@ export function buildWorkout(w, choices, opts) {
       const c = convertSet(raw, opts);
       if (raw.note && !notes.includes(raw.note)) notes.push(raw.note);
       if (opts.skipEmptySets && isEmpty(c)) { stats.skippedEmpty++; continue; }
-      for (const f of ['weight', 'reps', 'time', 'distance']) {
-        if (c[f] !== null && !allowed.has(f)) dropped.set(`${ex.name}|${tpl.title}|${f}`, (dropped.get(`${ex.name}|${tpl.title}|${f}`) || 0) + 1);
+      const kept = ['weight', 'reps', 'time', 'distance'].filter((f) => c[f] !== null && allowed.has(f));
+      // Motra records a duration on nearly every set, including normal weight x reps sets. Dropping that is expected,
+      // so only warn about other fields, and about sets where nothing at all can be stored.
+      for (const f of ['weight', 'reps', 'distance', 'time']) {
+        if (c[f] === null || allowed.has(f)) continue;
+        if (f === 'time' && kept.length) continue;
+        const k = `${ex.name}|${tpl.title}|${f}`;
+        dropped.set(k, (dropped.get(k) || 0) + 1);
       }
+      if (!kept.length && !isEmpty(c)) { stats.unstorable++; continue; }
       sets.push({
         type: c.type,
         weight_kg: allowed.has('weight') ? c.weight : null,
@@ -99,7 +106,7 @@ export function buildWorkout(w, choices, opts) {
   for (const [k, n] of dropped) {
     const [name, title, f] = k.split('|');
     const label = { weight: 'weight', reps: 'reps', time: 'duration', distance: 'distance' }[f];
-    warnings.push(`${name} → ${title}: ${n} set(s) had ${label} that this Hevy exercise type can't store (dropped)`);
+    warnings.push(`${name} → ${title}: ${n} set(s) had ${label} that this Hevy exercise type can't store (dropped${f === 'time' ? '; set skipped' : ''})${f === 'weight' ? ' — pick a weighted variant of this exercise to keep the weight' : ''}`);
   }
   if (!exercises.length) return { payload: null, warnings: [...warnings, 'No importable exercises'], stats, times };
 
@@ -146,3 +153,16 @@ export function inferEquipment(name) {
 export const EQUIPMENT_CATEGORIES = ['none', 'barbell', 'dumbbell', 'kettlebell', 'machine', 'plate', 'resistance_band', 'suspension', 'other'];
 export const MUSCLE_GROUPS = ['abdominals', 'shoulders', 'biceps', 'triceps', 'forearms', 'quadriceps', 'hamstrings', 'calves', 'glutes', 'abductors', 'adductors', 'lats', 'upper_back', 'traps', 'lower_back', 'chest', 'cardio', 'neck', 'full_body', 'other'];
 export const EXERCISE_TYPES = ['weight_reps', 'reps_only', 'bodyweight_reps', 'bodyweight_assisted_reps', 'duration', 'weight_duration', 'distance_duration', 'short_distance_weight'];
+
+// Motra's "Primary Muscle Groups" column -> Hevy muscle groups.
+const MUSCLE_MAP = { quads: 'quadriceps', quadriceps: 'quadriceps', lowerback: 'lower_back', upperback: 'upper_back', abs: 'abdominals', abdominals: 'abdominals', obliques: 'abdominals', core: 'abdominals', fullbody: 'full_body', rear_delts: 'shoulders', delts: 'shoulders' };
+export function mapMuscles(str) {
+  const out = [];
+  for (const raw of (str || '').split(/[,;/]/)) {
+    const k = raw.trim().toLowerCase().replace(/[\s_-]+/g, '');
+    if (!k) continue;
+    const m = MUSCLE_MAP[k] ?? MUSCLE_GROUPS.find((g) => g.replace(/_/g, '') === k) ?? null;
+    if (m && !out.includes(m)) out.push(m);
+  }
+  return out;
+}

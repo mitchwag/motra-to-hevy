@@ -39,3 +39,12 @@ details { margin-top:8px; } summary { cursor:pointer; color:var(--mut); } #diag-
 footer { color:var(--mut); font-size:12px; padding-bottom:30px; }
 
 .wk .w .wbtn { padding:3px 10px; font-size:13px; margin-left:auto; }
+
+.top { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.badge { font-size:12px; padding:3px 10px; border-radius:99px; background:var(--chip); color:var(--mut); }
+.badge.ok { background:color-mix(in srgb, var(--ok) 18%, transparent); color:var(--ok); } .badge.busy { color:var(--warn); }
+.banner { margin-top:10px; padding:10px 12px; border-radius:8px; font-weight:600; }
+.banner.ok { background:color-mix(in srgb, var(--ok) 14%, transparent); color:var(--ok); }
+.card.done { border-color:var(--ok); } .card.done .n { background:var(--ok); }
+.status.busy { color:var(--warn); } .status.busy::before { content:''; display:inline-block; width:11px; height:11px; margin-right:7px; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; vertical-align:-1px; animation:spin .8s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }

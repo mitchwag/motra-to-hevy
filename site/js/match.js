@@ -70,7 +70,7 @@ export function score(a, b) {
   else { eq = 0; disjoint = true; }
   let total = 0.78 * core + 0.22 * eq;
   if (disjoint) total = Math.min(total, 0.7);
-  return total;
+  return Math.min(total, 0.99); // only an identical normalised name may score 1 ('exact')
 }
 
 export function prepareTemplates(templates) {
@@ -89,6 +89,13 @@ export function rankCandidates(name, prepared, limit = 6) {
   return scored.slice(0, limit);
 }
 
+function aliasTarget(a, byTitle) {
+  if (!a) return null;
+  const title = typeof a === 'string' ? a : a.title;
+  const template = byTitle.get(title.toLowerCase());
+  return template ? { template, approx: typeof a === 'object' && !!a.approx } : null;
+}
+
 /**
  * Resolve every distinct Motra name.
  * state: 'saved' (previous choice), 'exact', 'high' (clear winner, still worth a glance), 'review' (tie / weak), 'none'.
@@ -104,15 +111,16 @@ export function resolveAll(names, templates, saved = {}, aliases = {}) {
     let choice = null, state = 'none';
     if (sv && sv.kind === 'skip') { choice = sv; state = 'saved'; }
     else if (sv && sv.kind === 'template' && byId.has(sv.id)) { choice = { kind: 'template', template: byId.get(sv.id) }; state = 'saved'; }
-    else if (!(candidates[0] && candidates[0].score === 1) && aliases[normalizeName(name).key] && byTitle.has(aliases[normalizeName(name).key].toLowerCase())) {
-      choice = { kind: 'template', template: byTitle.get(aliases[normalizeName(name).key].toLowerCase()) }; state = 'high';
+    else if (!(candidates[0] && candidates[0].score === 1) && aliasTarget(aliases[normalizeName(name).key], byTitle)) {
+      const a = aliasTarget(aliases[normalizeName(name).key], byTitle);
+      choice = { kind: 'template', template: a.template }; state = a.approx ? 'review' : 'high';
     } else if (candidates.length) {
       const [top, second] = candidates;
       const margin = top.score - (second ? second.score : 0);
       if (top.score === 1 && margin > 0) { choice = { kind: 'template', template: top.template }; state = 'exact'; }
       else if (top.score === 1) { choice = { kind: 'template', template: top.template }; state = 'review'; } // duplicate titles
       else if (top.score >= 0.85 && margin >= 0.05) { choice = { kind: 'template', template: top.template }; state = 'high'; }
-      else if (top.score >= 0.5) { choice = { kind: 'template', template: top.template }; state = 'review'; }
+      else if (top.score >= 0.65) { choice = { kind: 'template', template: top.template }; state = 'review'; }
     }
     out.set(name, { name, state, choice, candidates });
   }

@@ -1,8 +1,9 @@
-import { parseMotra } from './motra.js';
+import { parseMotra, parseMotraRows } from './motra.js';
+import { readXlsxRows, isZip } from './xlsx.js';
 import { createClient, HevyError } from './hevy.js';
 import { prepareTemplates, resolveAll, search } from './match.js';
 import { ALIASES } from './aliases.js';
-import { buildWorkout, inferExerciseType, inferEquipment, EQUIPMENT_CATEGORIES, MUSCLE_GROUPS, EXERCISE_TYPES } from './payload.js';
+import { buildWorkout, inferExerciseType, inferEquipment, mapMuscles, EQUIPMENT_CATEGORIES, MUSCLE_GROUPS, EXERCISE_TYPES } from './payload.js';
 import { isValidTimezone, parseStamp, stampToMs, toIso } from './time.js';
 
 const $ = (id) => document.getElementById(id);
@@ -37,29 +38,54 @@ const S = {
 $('apikey').value = store.get('m2h.key', '');
 $('remember').checked = !!$('apikey').value;
 
+function setConnected(me) {
+  const card = $('s-connect');
+  card.classList.add('done');
+  $('n1').textContent = '✓';
+  $('connect').textContent = 'Reconnect';
+  $('conn-banner').hidden = false;
+  $('conn-banner').textContent = `✓ Connected${me?.name ? ` as ${me.name}` : ''}${me?.is_pro === false ? ' (no Hevy Pro: writes may be refused)' : ''} · ${S.templates.length.toLocaleString()} exercises in your library · ${S.existing.length.toLocaleString()} existing workouts checked for duplicates`;
+  $('conn-badge').textContent = `● Connected${me?.name ? `: ${me.name}` : ''}`;
+  $('conn-badge').className = 'badge ok';
+}
+function setDisconnected() {
+  $('s-connect').classList.remove('done');
+  $('n1').textContent = '1';
+  $('connect').textContent = 'Connect';
+  $('conn-banner').hidden = true;
+  $('conn-badge').textContent = '○ Not connected';
+  $('conn-badge').className = 'badge';
+}
+
 $('connect').addEventListener('click', async () => {
   const key = $('apikey').value.trim();
   const st = $('connect-status');
   if (!key) return setStatus(st, 'Enter your API key.', 'err');
   if ($('remember').checked) store.set('m2h.key', key); else store.del('m2h.key');
-  $('connect').disabled = true;
+  $('connect').disabled = true; $('connect').textContent = 'Connecting…';
+  setDisconnected(); $('connect').disabled = true; $('connect').textContent = 'Connecting…';
+  $('conn-badge').textContent = '… Connecting'; $('conn-badge').className = 'badge busy';
   try {
     S.client = createClient(key, { onRetry: (ms) => setStatus(st, `Rate limited, waiting ${Math.round(ms / 1000)}s…`) });
-    setStatus(st, 'Checking key…');
+    setStatus(st, 'Checking key…', 'busy');
     const me = await S.client.getUserInfo();
-    setStatus(st, `Connected${me?.name ? ` as ${me.name}` : ''}. Loading your exercise library…`);
-    S.templates = await S.client.listTemplates((p, n, c) => setStatus(st, `Loading exercise library… page ${p}/${n} (${c})`));
+    setStatus(st, `Key accepted${me?.name ? ` (${me.name})` : ''}. Loading your exercise library…`, 'busy');
+    S.templates = await S.client.listTemplates((p, n, c) => setStatus(st, `Loading exercise library… page ${p}/${n} (${c} so far)`, 'busy'));
     S.prepared = prepareTemplates(S.templates);
-    setStatus(st, `Connected. ${S.templates.length} exercises in your library. Loading existing workouts (for duplicate detection)…`);
-    const ws = await S.client.listWorkouts((p, n, c) => setStatus(st, `Loading existing workouts… page ${p}/${n} (${c})`));
+    setStatus(st, `${S.templates.length} exercises loaded. Checking existing workouts (for duplicate detection)…`, 'busy');
+    const ws = await S.client.listWorkouts((p, n, c) => setStatus(st, `Loading existing workouts… page ${p}/${n} (${c} so far)`, 'busy'));
     S.existing = ws.map((w) => Date.parse(w.start_time)).filter(Number.isFinite);
-    setStatus(st, `Connected${me?.name ? ` as ${me.name}` : ''}: ${S.templates.length} exercises, ${ws.length} existing workouts.`, 'ok');
-    proceed();
+    setStatus(st, '', '');
+    setConnected(me);
+    if (S.parsed) proceed(); else $('s-file').scrollIntoView({ behavior: 'smooth', block: 'center' });
   } catch (e) {
     S.client = null;
-    setStatus(st, e instanceof HevyError ? e.message : `Failed: ${e.message}`, 'err');
+    setDisconnected();
+    setStatus(st, `✗ ${e instanceof HevyError ? e.message : `Failed: ${e.message}`}`, 'err');
   } finally { $('connect').disabled = false; }
 });
+
+window.addEventListener('unhandledrejection', (e) => setStatus($('file-status'), `Unexpected error: ${e.reason?.message || e.reason}`, 'err'));
 
 /* ---------------- 2. file ---------------- */
 const drop = $('drop');
@@ -70,9 +96,16 @@ $('file').addEventListener('change', (e) => { if (e.target.files[0]) loadFile(e.
 
 async function loadFile(file) {
   const st = $('file-status');
+  setStatus(st, `Reading ${file.name}…`, 'busy');
   try {
-    const text = await file.text();
-    const parsed = parseMotra(text);
+    const buf = await file.arrayBuffer();
+    let parsed;
+    if (isZip(buf) || /\.xlsx$/i.test(file.name)) {
+      if (!isZip(buf)) throw new Error('That does not look like a valid .xlsx file.');
+      parsed = parseMotraRows(await readXlsxRows(buf), { source: 'xlsx' });
+    } else if (/\.xls$/i.test(file.name)) {
+      throw new Error('Old .xls files are not supported. Re-export as .xlsx or .csv.');
+    } else parsed = parseMotra(new TextDecoder('utf-8').decode(buf));
     renderDiag(parsed, file.name);
     if (!parsed.workouts.length) {
       S.parsed = null;
@@ -81,7 +114,7 @@ async function loadFile(file) {
     }
     S.parsed = parsed; S.rowStatus.clear();
     const { meta } = parsed;
-    setStatus(st, `${file.name}: ${meta.workouts} workouts, ${meta.sets} sets.`, 'ok');
+    setStatus(st, `✓ ${file.name}: ${meta.workouts} workouts, ${meta.sets} sets${S.client ? '' : '. Connect to Hevy (step 1) to continue.'}`, 'ok');
     S.opts.weightUnit = meta.weightUnit || 'kg';
     S.opts.distanceUnit = meta.distanceUnit || 'm';
     $('o-weight').value = S.opts.weightUnit;
@@ -89,7 +122,7 @@ async function loadFile(file) {
     $('o-weight-note').textContent = meta.weightUnit ? 'detected from the header' : "couldn't detect from the header: please confirm!";
     $('o-weight-note').className = `note ${meta.weightUnit ? '' : 'warn'}`;
     proceed();
-  } catch (e) { setStatus(st, `Could not read file: ${e.message}`, 'err'); }
+  } catch (e) { S.parsed = null; setStatus(st, `✗ Could not read file: ${e.message}`, 'err'); }
 }
 
 function renderDiag({ meta, workouts }, name) {
@@ -97,7 +130,7 @@ function renderDiag({ meta, workouts }, name) {
   d.hidden = false;
   const kv = (k, v) => h('div', {}, h('b', {}, `${k}: `), String(v));
   $('diag-body').replaceChildren(
-    kv('File', name), kv('Delimiter', JSON.stringify(meta.delimiter)), kv('Workouts', meta.workouts), kv('Sets', meta.sets),
+    kv('File', `${name} (${meta.source})`), meta.delimiter ? kv('Delimiter', JSON.stringify(meta.delimiter)) : null, kv('Workouts', meta.workouts), kv('Sets', meta.sets),
     kv('Workouts without sets (dropped)', meta.emptyWorkouts), kv('Rows outside any workout (ignored)', meta.ignoredRows),
     kv('Set-table header', meta.header ? meta.header.join(' | ') : '(none found)'),
     kv('Columns', meta.columns ? JSON.stringify(meta.columns) + (meta.columnsFromHeader ? ' (from header)' : ' (positional guess)') : '-'),
@@ -132,8 +165,8 @@ function proceed() {
 function recompute() {
   const stats = new Map();
   for (const w of S.parsed.workouts) for (const ex of w.exercises) {
-    const u = stats.get(ex.name) || { sets: [], workouts: 0 };
-    u.sets.push(...ex.sets); u.workouts++; stats.set(ex.name, u);
+    const u = stats.get(ex.name) || { sets: [], workouts: 0, muscles: ex.muscles || '' };
+    u.sets.push(...ex.sets); u.workouts++; u.muscles ||= ex.muscles || ''; stats.set(ex.name, u);
   }
   S.usage = stats;
   S.res = resolveAll([...stats.keys()], S.templates, S.saved, ALIASES);
@@ -209,11 +242,12 @@ function customForm(name) {
   const title = h('input', { type: 'text', value: name, 'aria-label': 'Custom exercise title' });
   const type = sel(EXERCISE_TYPES, inferExerciseType(sets));
   const equip = sel(EQUIPMENT_CATEGORIES, inferEquipment(name));
-  const muscle = sel(MUSCLE_GROUPS, 'other');
+  const mm = mapMuscles(S.usage.get(name).muscles);
+  const muscle = sel(MUSCLE_GROUPS, mm[0] || 'other');
   return h('details', {}, h('summary', {}, 'Create as a new custom exercise in Hevy…'),
     h('div', { class: 'create' }, title, type, equip, muscle,
-      h('button', { onclick: () => setChoice(name, { kind: 'create', spec: { title: title.value.trim() || name, exercise_type: type.value, equipment_category: equip.value, muscle_group: muscle.value, other_muscles: [] } }) }, 'Use this')),
-    h('div', { class: 'note' }, 'Created when you import. Fields: title, type, equipment, muscle group. Muscle group defaults to "other".'));
+      h('button', { onclick: () => setChoice(name, { kind: 'create', spec: { title: title.value.trim() || name, exercise_type: type.value, equipment_category: equip.value, muscle_group: muscle.value, other_muscles: mm.filter((m) => m !== muscle.value) } }) }, 'Use this')),
+    h('div', { class: 'note' }, 'Created when you import. Fields: title, type, equipment, muscle group. Muscle groups are pre-filled from the muscle column in your export.'));
 }
 
 $('map-only-review').addEventListener('change', (e) => { S.mapFilter = e.target.checked; renderMap(); });

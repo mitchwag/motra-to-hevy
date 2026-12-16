@@ -169,3 +169,77 @@ test('matching: alias never overrides an exact match; tie-break prefers barbell 
   assert.equal(r.get('Skull Crushers').choice.template.title, 'Skullcrusher (Barbell)');
   assert.equal(r.get('Skull Crushers').state, 'review');
 });
+
+// ---- real-export regressions ----
+import fs from 'node:fs';
+import { readXlsxRows, isZip } from '../site/js/xlsx.js';
+import { parseMotraRows } from '../site/js/motra.js';
+import { mapMuscles } from '../site/js/payload.js';
+
+const read = (p) => { const f = fs.readFileSync(new URL(p, import.meta.url)); return f.buffer.slice(f.byteOffset, f.byteOffset + f.byteLength); };
+
+test('xlsx: reads the Motra spreadsheet layout (shared strings, numbers, escapes, blank rows)', async () => {
+  const buf = read('./fixture.xlsx');
+  assert.ok(isZip(buf));
+  const { workouts, meta } = parseMotraRows(await readXlsxRows(buf), { source: 'xlsx' });
+  assert.equal(meta.source, 'xlsx');
+  assert.equal(workouts.length, 2);
+  assert.equal(meta.weightUnit, 'lb');
+  assert.equal(meta.distanceUnit, 'ft');
+  assert.equal(meta.columnsFromHeader, true);
+  assert.equal(meta.columns.note, 8);          // note is column 9 in the real export, not 8 as in the CSV layout
+  assert.equal(meta.columns.muscles, 7);
+  assert.equal(workouts[0].title, 'Monday Evening Workout - Push');
+  assert.equal(workouts[1].title, 'Wednesday Legs ⚡');   // second title follows a blank row, non-ASCII preserved
+  const s = workouts[0].exercises[0].sets;
+  assert.equal(s[0].weight, 100.5);
+  assert.equal(s[0].time, 32);                  // 31.5s rounds
+  assert.equal(s[1].note, 'felt "heavy", & tough');
+  assert.equal(workouts[0].exercises[0].muscles, 'chest');
+  assert.equal(workouts[1].exercises[0].muscles, 'quads, glutes');
+});
+
+test('xlsx: garbage and non-zip input fail cleanly', async () => {
+  await assert.rejects(readXlsxRows(new TextEncoder().encode('hello world, not a zip at all........').buffer), /zip|valid/i);
+});
+
+test('payload from the xlsx: per-set durations on weight x reps sets are dropped silently', async () => {
+  const { workouts } = parseMotraRows(await readXlsxRows(read('./fixture.xlsx')), { source: 'xlsx' });
+  const tpl = (title, type = 'weight_reps') => ({ kind: 'template', template: { id: title, title, type } });
+  const choices = new Map([['Machine Seated Chest Press', tpl('Chest Press (Machine)')], ['Machine Tricep Extension', tpl('Triceps Extension (Machine)')], ['Machine Ab Crunch', tpl('Crunch (Machine)')]]);
+  const r = buildWorkout(workouts[0], choices, { weightUnit: 'lb', distanceUnit: 'ft', timezone: 'UTC', skipEmptySets: true });
+  assert.deepEqual(r.warnings, []);                       // no "duration can't be stored" noise
+  assert.equal(r.stats.skippedEmpty, 1);                  // the all-zero Ab Crunch set
+  assert.equal(r.payload.workout.exercises[0].sets[0].duration_seconds, null);
+  assert.equal(r.payload.workout.exercises[0].sets[0].weight_kg, 45.586);    // 100.5 lb
+  // a time-only set on a reps-only exercise would be empty once Hevy drops the time -> skipped with a warning
+  const hang = buildWorkout(workouts[1], new Map([['Dead Hang', tpl('Dead Hang', 'reps_only')], ['Machine Leg Press', tpl('Leg Press (Machine)')]]), { weightUnit: 'lb', distanceUnit: 'ft', timezone: 'UTC', skipEmptySets: true });
+  assert.equal(hang.stats.unstorable, 1);
+  assert.ok(hang.warnings.some((x) => /Dead Hang/.test(x)));
+});
+
+test('muscle groups: Motra column -> Hevy enum', () => {
+  assert.deepEqual(mapMuscles('quads, glutes'), ['quadriceps', 'glutes']);
+  assert.deepEqual(mapMuscles('lowerBack'), ['lower_back']);
+  assert.deepEqual(mapMuscles('abs, obliques'), ['abdominals']);
+  assert.deepEqual(mapMuscles('shoulders, traps'), ['shoulders', 'traps']);
+  assert.deepEqual(mapMuscles(''), []);
+});
+
+test('matching: real Motra catalogue against real Hevy titles', () => {
+  const titles = fs.readFileSync(new URL('./hevy-titles.txt', import.meta.url), 'utf8').trim().split('\n');
+  const names = fs.readFileSync(new URL('./motra-names.txt', import.meta.url), 'utf8').trim().split('\n');
+  const tpls = titles.map((t, i) => ({ id: String(i), title: t, type: 'weight_reps', is_custom: false }));
+  const r = resolveAll(names, tpls, {}, ALIASES);
+  const pick = (n) => r.get(n).choice?.template.title;
+  const auto = names.filter((n) => ['exact', 'high'].includes(r.get(n).state)).length;
+  assert.ok(auto >= 65, `expected >=65/88 auto-resolved, got ${auto}`);
+  assert.equal(pick('Machine Shoulder Press'), 'Seated Shoulder Press (Machine)'); // not "(Machine Plates)"
+  assert.equal(r.get('Machine Shoulder Press').state, 'high');
+  assert.equal(r.get('Machine Tricep Press').state, 'none');                        // not "Leg Press (Machine)"
+  assert.equal(pick('Machine Fly (Pec Dec)'), 'Butterfly (Pec Deck)');
+  assert.equal(pick('Barbell Bench Press'), 'Bench Press (Barbell)');
+  assert.equal(r.get('Barbell Bench Press').state, 'exact');
+  assert.equal(r.get('Machine Hammer-Grip Row').state, 'review');                   // judgement-call alias must be confirmed
+  for (const n of names) if (r.get(n).state === 'exact') assert.equal(r.get(n).choice.template.title.length > 0, true);
+});

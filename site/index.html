@@ -10,13 +10,13 @@
 </head>
 <body>
 <header>
-  <h1>Motra → Hevy</h1>
-  <p class="lede">Import a Motra CSV export into Hevy. Everything runs in your browser: the file and your API key go
+  <div class="top"><h1>Motra → Hevy</h1><span id="conn-badge" class="badge" role="status">○ Not connected</span></div>
+  <p class="lede">Import a Motra export (.xlsx or .csv) into Hevy. Everything runs in your browser: the export file and your API key go
   nowhere except directly to <code>api.hevyapp.com</code>. There is no server and no analytics.</p>
 </header>
 <main>
   <section id="s-connect" class="card">
-    <h2><span class="n">1</span> Connect to Hevy</h2>
+    <h2><span id="n1" class="n">1</span> Connect to Hevy</h2>
     <p class="hint">Needs Hevy Pro. Get your key at <a href="https://developers.hevy.com/api-key" target="_blank" rel="noopener noreferrer">developers.hevy.com/api-key</a>.</p>
     <div class="row">
       <input id="apikey" type="password" autocomplete="off" spellcheck="false" placeholder="Hevy API key" aria-label="Hevy API key">
@@ -24,13 +24,14 @@
     </div>
     <label class="check"><input id="remember" type="checkbox"> Remember the key on this device (stored unencrypted in this browser's localStorage)</label>
     <div id="connect-status" class="status" role="status"></div>
+    <div id="conn-banner" class="banner ok" role="status" hidden></div>
   </section>
 
   <section id="s-file" class="card">
-    <h2><span class="n">2</span> Choose your Motra export</h2>
+    <h2><span class="n">2</span> Choose your Motra export (.xlsx or .csv)</h2>
     <div id="drop" class="drop" tabindex="0">
-      <input id="file" type="file" accept=".csv,text/csv,text/plain">
-      <span>Drop the CSV here or click to choose</span>
+      <input id="file" type="file" accept=".xlsx,.csv,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+      <span>Drop the export here (.xlsx or .csv) or click to choose</span>
     </div>
     <div id="file-status" class="status" role="status"></div>
     <details id="diag" hidden><summary>What the parser saw</summary><div id="diag-body"></div></details>
