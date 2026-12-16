@@ -30,7 +30,7 @@ const S = {
   res: null, choices: new Map(), states: new Map(), usage: new Map(),
   open: new Set(), selected: new Set(), saved: store.get('m2h.mappings', {}), imported: new Set(store.get('m2h.imported', [])),
   opts: { weightUnit: 'kg', distanceUnit: 'm', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', skipEmptySets: true },
-  busy: false, mapFilter: false,
+  busy: false, mapFilter: false, rowStatus: new Map(),
 };
 
 /* ---------------- 1. connect ---------------- */
@@ -79,7 +79,7 @@ async function loadFile(file) {
       $('diag').open = true;
       return setStatus(st, 'No workouts found. This does not look like the Motra block format ("Workout Start" / "All Sets"). Details below.', 'err');
     }
-    S.parsed = parsed;
+    S.parsed = parsed; S.rowStatus.clear();
     const { meta } = parsed;
     setStatus(st, `${file.name}: ${meta.workouts} workouts, ${meta.sets} sets.`, 'ok');
     S.opts.weightUnit = meta.weightUnit || 'kg';
@@ -273,10 +273,16 @@ function renderWorkouts() {
     const cb = h('input', { type: 'checkbox', disabled: !x.selectable || S.busy, onchange: (e) => { e.target.checked ? S.selected.add(x.idx) : S.selected.delete(x.idx); updateSummary(items); } });
     cb.checked = S.selected.has(x.idx);
     const sets = x.result.stats?.sets ?? 0;
+    const rs = S.rowStatus.get(x.idx);
+    const done = rs?.ok;
+    const btn = h('button', { class: 'wbtn', disabled: !x.selectable || S.busy || need > 0 || done, title: need ? 'Resolve exercise matches first' : '', onclick: () => importOne(x.idx) },
+      done ? 'Imported ✓' : rs ? 'Retry' : 'Import');
     return h('div', { class: 'w' }, cb,
       h('span', { class: 't' }, x.w.title || 'Workout', ' ', h('span', { class: 'tag' }, x.startMs !== undefined ? fmtDate(x.startMs) : x.w.startRaw)),
       h('span', { class: 'tag' }, x.selectable ? `${x.result.payload.workout.exercises.length} exercises · ${sets} sets` : 'nothing to import'),
-      x.dupe ? h('span', { class: 'tag warn' }, 'already in Hevy?') : null,
+      done ? h('span', { class: 'tag ok' }, 'imported') : x.dupe ? h('span', { class: 'tag warn' }, 'already in Hevy?') : null,
+      rs && !rs.ok ? h('span', { class: 'tag bad' }, `failed: ${rs.msg}`) : null,
+      btn,
       x.result.warnings.length ? h('div', { class: 'warnlist' }, x.result.warnings.map((m) => h('div', {}, '⚠ ', m))) : null);
   }));
   updateSummary(items);
@@ -307,49 +313,82 @@ $('wk-json').addEventListener('click', () => {
 /* ---------------- import ---------------- */
 const log = (m) => { const el = $('log'); el.textContent += `${m}\n`; el.scrollTop = el.scrollHeight; };
 
+/** Create any not-yet-existing custom exercises used by the given workouts. */
+async function ensureCustoms(workouts) {
+  const need = new Map();
+  for (const w of workouts) for (const ex of w.exercises) { const c = S.choices.get(ex.name); if (c?.kind === 'create') need.set(ex.name, c); }
+  for (const [name, c] of need) {
+    log(`Creating custom exercise “${c.spec.title}”…`);
+    const id = await S.client.createCustomExercise(c.spec);
+    const template = { id, title: c.spec.title, type: c.spec.exercise_type, is_custom: true };
+    S.templates.push(template); S.prepared = prepareTemplates(S.templates);
+    S.choices.set(name, { kind: 'template', template }); S.states.set(name, 'manual');
+    S.saved[name] = { kind: 'template', id, title: template.title };
+    store.set('m2h.mappings', S.saved);
+  }
+}
+
+/** POST one workout. Returns 'ok' | 'failed' | 'stop' (stop = don't continue a batch). */
+async function postWorkout(x) {
+  const label = `${x.w.title || 'Workout'} (${fmtDate(x.startMs)})`;
+  try {
+    await S.client.createWorkout(x.result.payload);
+    log(`✓ ${label}`);
+    S.rowStatus.set(x.idx, { ok: true });
+    S.imported.add(x.startIso); store.set('m2h.imported', [...S.imported]); S.existing.push(x.startMs); S.selected.delete(x.idx);
+    return 'ok';
+  } catch (e) {
+    log(`✗ ${label}: ${e.message}`);
+    S.rowStatus.set(x.idx, { ok: false, msg: e.message });
+    const stop = e.status === 401 || e.status === 429 || e.unknownOutcome;
+    if (e.unknownOutcome) log('Stopping: that request may or may not have been applied. Reconnect (reloads existing workouts) before retrying.');
+    else if (stop) log('Stopping.');
+    return stop ? 'stop' : 'failed';
+  }
+}
+
+function customError(e) {
+  log(`✗ ${e.message}`);
+  if (e.status === 403) log('Hevy refused creating a custom exercise (free accounts are limited). Map those exercises to existing ones or skip them.');
+}
+
+/** Import a single workout, from its row button. */
+async function importOne(idx) {
+  if (S.busy) return;
+  let x = buildAll()[idx];
+  if (!x?.selectable) return;
+  if (x.dupe && !confirm(`"${x.w.title || 'Workout'}" looks like it's already in Hevy (same start time). Import it again anyway?`)) return;
+  S.busy = true; renderWorkouts();
+  try {
+    await ensureCustoms([x.w]);
+    x = buildAll()[idx]; // rebuild: custom exercises now have real template ids
+    await postWorkout(x);
+  } catch (e) { customError(e); S.rowStatus.set(idx, { ok: false, msg: e.message }); }
+  S.busy = false; renderWorkouts();
+}
+
+/** Import every selected workout in sequence. */
 $('import').addEventListener('click', async () => {
   if (S.busy) return;
   const items = buildAll().filter((x) => S.selected.has(x.idx));
-  const creates = new Map();
-  for (const x of items) for (const ex of x.w.exercises) { const c = S.choices.get(ex.name); if (c?.kind === 'create') creates.set(ex.name, c); }
+  const customs = new Set(items.flatMap((x) => x.w.exercises.map((e) => e.name)).filter((n) => S.choices.get(n)?.kind === 'create'));
   const sets = items.reduce((a, x) => a + x.result.stats.sets, 0);
-  if (!confirm(`Import ${items.length} workouts (${sets} sets)${creates.size ? ` and create ${creates.size} custom exercise(s)` : ''} into Hevy?\n\nHevy's API cannot delete workouts: undoing this means deleting them by hand in the app.`)) return;
+  if (!confirm(`Import ${items.length} workouts (${sets} sets)${customs.size ? ` and create ${customs.size} custom exercise(s)` : ''} into Hevy?\n\nHevy's API cannot delete workouts: undoing this means deleting them by hand in the app.`)) return;
 
-  S.busy = true; $('import').disabled = true; $('log').textContent = '';
+  S.busy = true; renderWorkouts(); $('log').textContent = '';
   const bar = document.querySelector('.bar'); bar.hidden = false; $('bar-fill').style.width = '0';
-  let ok = 0, failed = 0, stop = false;
+  let ok = 0, failed = 0;
   try {
-    for (const [name, c] of creates) {
-      log(`Creating custom exercise “${c.spec.title}”…`);
-      const id = await S.client.createCustomExercise(c.spec);
-      const template = { id, title: c.spec.title, type: c.spec.exercise_type, is_custom: true };
-      S.templates.push(template); S.prepared = prepareTemplates(S.templates);
-      S.choices.set(name, { kind: 'template', template }); S.states.set(name, 'manual');
-      S.saved[name] = { kind: 'template', id, title: template.title };
-      store.set('m2h.mappings', S.saved);
-    }
+    await ensureCustoms(items.map((x) => x.w));
     const fresh = buildAll().filter((x) => S.selected.has(x.idx));
-    for (let i = 0; i < fresh.length && !stop; i++) {
-      const x = fresh[i];
-      const label = `${x.w.title || 'Workout'} (${fmtDate(x.startMs)})`;
-      try {
-        await S.client.createWorkout(x.result.payload);
-        ok++; log(`✓ ${label}`);
-        S.imported.add(x.startIso); store.set('m2h.imported', [...S.imported]); S.existing.push(x.startMs); S.selected.delete(x.idx);
-      } catch (e) {
-        failed++; log(`✗ ${label}: ${e.message}`);
-        if (e.status === 401 || e.status === 429 || e.unknownOutcome) {
-          stop = true;
-          log(e.unknownOutcome ? 'Stopping: the last request may or may not have been applied. Reconnect (reloads existing workouts) before retrying.' : 'Stopping.');
-        }
-      }
+    for (let i = 0; i < fresh.length; i++) {
+      const r = await postWorkout(fresh[i]);
+      r === 'ok' ? ok++ : failed++;
       $('bar-fill').style.width = `${Math.round(((i + 1) / fresh.length) * 100)}%`;
-      await new Promise((r) => setTimeout(r, 150));
+      if (r === 'stop') break;
+      await new Promise((res) => setTimeout(res, 150));
     }
-  } catch (e) {
-    log(`✗ ${e.message}`);
-    if (e.status === 403) log('Hevy refused creating a custom exercise (free accounts are limited). Map those exercises to existing ones or skip them.');
-  }
+  } catch (e) { customError(e); }
   log(`\nDone: ${ok} imported, ${failed} failed.`);
   S.busy = false; renderWorkouts();
 });
