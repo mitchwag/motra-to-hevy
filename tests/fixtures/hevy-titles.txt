@@ -1,0 +1,154 @@
+Bench Press (Barbell)
+Bench Press (Cable)
+Bench Press (Dumbbell)
+Bench Press (Smith Machine)
+Decline Bench Press (Barbell)
+Decline Bench Press (Dumbbell)
+Decline Bench Press (Machine)
+Decline Bench Press (Smith Machine)
+Incline Bench Press (Barbell)
+Incline Bench Press (Dumbbell)
+Incline Bench Press (Smith Machine)
+Lat Pulldown (Band)
+Lat Pulldown (Cable)
+Lat Pulldown (Machine)
+Single Arm Lat Pulldown
+Reverse Grip Lat Pulldown (Cable)
+Lat Pulldown - Close Grip (Cable)
+Straight Arm Lat Pulldown (Cable)
+Rope Straight Arm Pulldown
+Romanian Deadlift (Barbell)
+Romanian Deadlift (Dumbbell)
+Romanian Deadlift (Smith Machine)
+Overhead Press (Barbell)
+Overhead Press (Dumbbell)
+Overhead Press (Smith Machine)
+Seated Overhead Press (Barbell)
+Seated Overhead Press (Dumbbell)
+Bicep Curl (Barbell)
+Bicep Curl (Cable)
+Bicep Curl (Dumbbell)
+Bicep Curl (Machine)
+21s Bicep Curl
+Leg Press (Machine)
+Leg Press Horizontal (Machine)
+Single Leg Press (Machine)
+Pull Up
+Pull Up (Assisted)
+Pull Up (Band)
+Chin Up
+Chin Up (Assisted)
+Chin Up (Weighted)
+Plank
+Treadmill
+Triceps Pushdown
+Triceps Rope Pushdown
+Reverse Grip Triceps Pushdown
+Triceps Pressdown
+Skullcrusher (Barbell)
+Skullcrusher (Dumbbell)
+Hip Thrust
+Hip Thrust (Barbell)
+Hip Thrust (Dumbbell)
+Hip Thrust (Machine)
+Hip Thrust (Smith Machine)
+Bent Over Row (Barbell)
+Bent Over Row (Dumbbell)
+Deadlift (Barbell)
+Deadlift (Dumbbell)
+Deadlift (Band)
+Sumo Deadlift
+Squat (Barbell)
+Squat (Machine)
+Squat (Bodyweight)
+Front Squat
+Goblet Squat
+Kettlebell Goblet Squat
+Hack Squat
+Hack Squat (Machine)
+Preacher Curl (Barbell)
+Preacher Curl (Dumbbell)
+Preacher Curl (Machine)
+Reverse Curl (Barbell)
+Reverse Curl (Cable)
+Butterfly (Pec Deck)
+Crunch (Machine)
+Decline Crunch
+Rear Delt Reverse Fly (Cable)
+Rear Delt Reverse Fly (Dumbbell)
+Rear Delt Reverse Fly (Machine)
+Seated Row (Machine)
+Seated Cable Row - Bar Grip
+Seated Cable Row - Bar Wide Grip
+Seated Cable Row - V Grip (Cable)
+Triceps Extension (Barbell)
+Triceps Extension (Cable)
+Triceps Extension (Dumbbell)
+Triceps Extension (Machine)
+Face Pull
+Pullover (Machine)
+Pullover (Dumbbell)
+Chest Dip (Assisted)
+Triceps Dip (Assisted)
+Triceps Dip
+Chest Dip
+Back Extension (Hyperextension)
+Back Extension (Machine)
+Back Extension (Weighted Hyperextension)
+Leg Extension (Machine)
+Overhead Triceps Extension (Cable)
+Single Arm Tricep Extension (Dumbbell)
+Seated Calf Raise
+Standing Calf Raise
+Standing Calf Raise (Barbell)
+Standing Calf Raise (Dumbbell)
+Standing Calf Raise (Machine)
+Hip Abduction (Cable)
+Hip Abduction (Machine)
+Hip Adduction (Cable)
+Hip Adduction (Machine)
+Dead Hang
+Upright Row (Barbell)
+Upright Row (Cable)
+Upright Row (Dumbbell)
+Zottman Curl (Dumbbell)
+Seated Chest Flys (Cable)
+Glute Kickback (Machine)
+Torso Rotation
+Shoulder Press (Dumbbell)
+Seated Shoulder Press (Machine)
+Shoulder Press (Machine Plates)
+Chest Press (Band)
+Chest Press (Machine)
+Incline Chest Press (Machine)
+Iso-Lateral Chest Press (Machine)
+Cable Fly Crossovers
+Low Cable Fly Crossovers
+Lateral Raise (Band)
+Lateral Raise (Cable)
+Lateral Raise (Dumbbell)
+Lateral Raise (Machine)
+Front Raise (Band)
+Front Raise (Barbell)
+Front Raise (Cable)
+Front Raise (Dumbbell)
+Chest Fly (Dumbbell)
+Decline Chest Fly (Dumbbell)
+Incline Chest Fly (Dumbbell)
+Hammer Curl (Band)
+Hammer Curl (Cable)
+Hammer Curl (Dumbbell)
+Cross Body Hammer Curl
+Reverse Wrist Curl (Dumbbell)
+Seated Wrist Curl (Barbell)
+Rope Cable Curl
+Overhead Curl (Cable)
+Seated Leg Curl (Machine)
+Lying Leg Curl (Machine)
+Standing Leg Curls
+Single Arm Curl (Cable)
+EZ Bar Biceps Curl
+Spider Curl (Barbell)
+Dumbbell Row
+Single Arm Cable Row
+Single Arm Cable Crossover
