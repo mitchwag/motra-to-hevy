@@ -164,6 +164,18 @@ describe("payload", () => {
     expect(r.warnings).toHaveLength(2);
   });
 
+  test("negative (assistance) weight is kept as assistance on assisted types and warned about elsewhere", () => {
+    const set: MotraSet = { weight: -50, reps: 8, time: 30, distance: null, rest: 0, rpe: null, type: "normal", note: "" };
+    const w = { title: "x", startRaw: "2025-01-01 10:00:00", endRaw: "2025-01-01 11:00:00", preamble: [], exercises: [{ name: "Machine Assisted Pull-Up", muscles: "", sets: [set] }] };
+    const o = { ...OPTS, timezone: "UTC" };
+    const assisted = buildWorkout(w, new Map([["Machine Assisted Pull-Up", tpl("Pull Up (Assisted)", "bodyweight_assisted")]]), o);
+    expect(assisted.payload!.workout.exercises[0].sets[0].weight_kg).toBeCloseTo(22.6796, 3);
+    expect(assisted.warnings).toHaveLength(0);
+    const plain = buildWorkout(w, new Map([["Machine Assisted Pull-Up", tpl("Lat Pulldown (Cable)")]]), o);
+    expect(plain.payload!.workout.exercises[0].sets[0].weight_kg).toBeNull();
+    expect(plain.warnings.some((x) => /negative/.test(x))).toBe(true);
+  });
+
   test("workout with nothing importable yields no payload", () => {
     const { workouts } = parseMotraCsv(FIXTURE);
     expect(buildWorkout(workouts[1], new Map(), OPTS).payload).toBeNull();

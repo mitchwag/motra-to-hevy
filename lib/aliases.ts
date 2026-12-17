@@ -52,6 +52,9 @@ const PAIRS: [string, string, boolean?][] = [
   ["EZ-Bar Bicep Curl", "EZ Bar Biceps Curl"],
   ["EZ-Bar Skull Crusher", "Skullcrusher (Barbell)", true],
   ["Dumbbell Reverse-Grip Forearm Curl", "Reverse Wrist Curl (Dumbbell)"],
+  ["Dumbbell Reverse-Grip Bicep Curl", "Reverse Curl (Dumbbell)"],
+  ["Dumbbell Incline Bicep Curl", "Seated Incline Curl (Dumbbell)"],
+  ["Single Dumbbell Overhead Tricep Extension", "Triceps Extension (Dumbbell)", true],
   // legs / glutes / core
   ["Back Squat", "Squat (Barbell)"],
   ["Barbell Back Squat", "Squat (Barbell)"],
