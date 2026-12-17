@@ -42,6 +42,6 @@ read-excel-file parses in a web worker.) "Remember key" stores the key in `local
 
 ## Known gaps
 
-Supersets and rest times are not mapped; Motra's "Effort" column is ignored (it isn't RPE); assisted exercises send the
-Motra weight as assistance weight; the alias table was built from one real export. Everything was tested against mocked
+Supersets and rest times are not mapped; Motra's "Effort" column is ignored (it isn't RPE); Motra's negative weights on assisted
+machines are sent as assistance weight on Hevy's assisted exercises (and dropped with a warning elsewhere); the alias table was built from one real export. Everything was tested against mocked
 Hevy responses and the documented schema, not a live account, so try one workout first (or "Download payloads (dry run)").

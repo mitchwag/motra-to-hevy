@@ -16,6 +16,7 @@ const FIELDS: Record<string, Field[]> = {
   duration: ["time"], weight_duration: ["weight", "time"],
   distance_duration: ["distance", "time"], short_distance_weight: ["distance", "weight"],
 };
+const ASSISTED = new Set(["bodyweight_assisted", "bodyweight_assisted_reps", "assisted_bodyweight"]);
 const RPE_OK = new Set([6, 7, 7.5, 8, 8.5, 9, 9.5, 10]);
 const ALL_FIELDS: Field[] = ["weight", "reps", "time", "distance"];
 
@@ -30,7 +31,10 @@ interface Converted {
 
 export function convertSet(s: MotraSet, opts: Options): Converted {
   const pos = (v: number | null) => (v !== null && v > 0 ? v : null);
-  const w = pos(s.weight), r = pos(s.reps), t = pos(s.time), d = pos(s.distance);
+  // Motra logs assistance on assisted machines as a negative weight. Keep the sign here; buildWorkout decides whether
+  // the chosen Hevy exercise can store it.
+  const w = s.weight !== null && s.weight !== 0 ? s.weight : null;
+  const r = pos(s.reps), t = pos(s.time), d = pos(s.distance);
   return {
     weight: w === null ? null : r4(toKg(w, opts.weightUnit)),
     reps: r === null ? null : Math.round(r),
@@ -97,6 +101,15 @@ export function buildWorkout(w: MotraWorkout, choices: Map<string, Choice | null
     const notes: string[] = [];
     for (const raw of ex.sets) {
       const c = convertSet(raw, opts);
+      if (c.weight !== null && c.weight < 0) {
+        // Hevy's assisted types take the assistance as a positive weight; anywhere else a negative weight is meaningless.
+        if (ASSISTED.has(tpl.type)) c.weight = -c.weight;
+        else {
+          const k = `${ex.name}|${tpl.title}|negative`;
+          dropped.set(k, (dropped.get(k) || 0) + 1);
+          c.weight = null;
+        }
+      }
       if (raw.note && !notes.includes(raw.note)) notes.push(raw.note);
       if (opts.skipEmptySets && isEmpty(c)) { stats.skippedEmpty++; continue; }
       const kept = ALL_FIELDS.filter((f) => c[f] !== null && allowed.has(f));
@@ -130,6 +143,10 @@ export function buildWorkout(w: MotraWorkout, choices: Map<string, Choice | null
   }
   for (const [k, n] of dropped) {
     const [name, title, f] = k.split("|");
+    if (f === "negative") {
+      warnings.push(`${name} → ${title}: ${n} set(s) had a negative (assistance) weight, which this Hevy exercise type can't store (dropped) — pick an assisted variant to keep it`);
+      continue;
+    }
     const label = { weight: "weight", reps: "reps", time: "duration", distance: "distance" }[f];
     warnings.push(
       `${name} → ${title}: ${n} set(s) had ${label} that this Hevy exercise type can't store (dropped${f === "time" ? "; set skipped" : ""})` +
